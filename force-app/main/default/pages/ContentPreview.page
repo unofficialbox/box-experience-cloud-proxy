@@ -1,0 +1,72 @@
+<apex:page lightningStylesheets="true" controller="BoxPreviewController">
+    <apex:slds />
+   
+    <apex:includeScript value="{!URLFOR('https://cdn01.boxcdn.net/platform/elements/21.0.0/en-US/preview.js')}" />
+    <apex:stylesheet value="{!URLFOR('https://cdn01.boxcdn.net/platform/elements/21.0.0/en-US/preview.css')}" />
+
+    <body>
+        <style>
+            .preview-container {
+                border: 1px solid #eee;
+                height: 95vh;
+                width: 95vw;
+            }
+        </style>
+        
+        <div class="preview-container"></div>
+
+        <script type="text/javascript">
+                const fileId = '{!$CurrentPage.parameters.fileId}';    
+                const downscopedToken = '{!$CurrentPage.parameters.downscopedToken}';
+                const boxRestResourceOrigin = '{!$CurrentPage.parameters.restResourceOrigin}';
+
+                
+                const logoUrl = "{!URLFOR($Resource.logos, '/box.png')}";
+                const preview = new Box.ContentPreview();
+
+                let fileName;
+                preview.show(fileId, downscopedToken, {
+                    container: '.preview-container',
+                    logoUrl: logoUrl,
+                    showDownload: true,
+                    hasHeader: true,
+                    responseInterceptor: handleResponse
+                });
+
+                function handleResponse(file) {
+                    let restResourceOrigin = '{!restResourceOrigin}';                    
+                    restResourceOrigin = restResourceOrigin.replace('https', 'http');
+                    
+                    const url = file.config.url;
+                    console.log('Found url: ', url);
+                    if(url !== 'https://api.box.com/2.0/events') {
+                        if(fileName === undefined) {
+                            fileName = file.data.name;
+                        }
+                        
+                        const apexRestResource = `${restResourceOrigin}.my.salesforce-sites.com/box/services/apexrest`;                        
+                        let configString = JSON.stringify(file).replace(/https:\/\/dl.boxcloud.com/g, `${apexRestResource}/file/info`);
+                        configString = configString.replace(/https:\/\/api.box.com/g, `${apexRestResource}/file/info`);
+
+                        file = JSON.parse(configString);
+                        const downloadURL = file.data.download_url;
+                        if(downloadURL !== undefined) {
+                            const accessToken = file.config.headers.Authorization.split('Bearer ')[1];
+                            const downloadUrlSuffix = downloadURL.split(`${apexRestResource}/file/info`);
+                            file.data.download_url = `${apexRestResource}/content?access_token=${accessToken}&download_url=${downloadUrlSuffix[1]}&fileName=${encodeURIComponent(fileName)}`;
+                        }
+                        
+                        let authDownloadUrl = file.data.authenticated_download_url;
+                        if(authDownloadUrl !== undefined) {
+                            authDownloadUrl += `?fileName=${encodeURIComponent(fileName)}`;
+                            file.data.authenticated_download_url = authDownloadUrl;
+                        }
+                        
+                        return file;
+
+                    }
+                }
+        </script>
+        
+    </body>
+</apex:page>

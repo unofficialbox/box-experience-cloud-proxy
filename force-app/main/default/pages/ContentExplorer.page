@@ -1,0 +1,127 @@
+<apex:page lightningStylesheets="true" controller="BoxElementsController">
+    <apex:slds />
+    <apex:includeScript value="{!URLFOR('https://cdn01.boxcdn.net/platform/elements/21.0.0/en-US/explorer.js')}" />
+    <apex:stylesheet value="{!URLFOR('https://cdn01.boxcdn.net/platform/elements/21.0.0/en-US/explorer.css')}" />
+    
+    <apex:includeScript value="{!URLFOR('https://cdn01.boxcdn.net/platform/elements/21.0.0/en-US/preview.js')}" />
+    <apex:stylesheet value="{!URLFOR('https://cdn01.boxcdn.net/platform/elements/21.0.0/en-US/preview.css')}" />
+
+    <apex:includeScript value="{!URLFOR($Resource.annotations, '/annotations.js')}" />
+    <apex:stylesheet value="{!URLFOR($Resource.annotations, '/annotations.css')}" />
+    <body>       
+        <style>
+            .explorer-container {
+                border: 1px solid #eee;
+                height: 95vh;
+                width: 95vw;
+            }
+        </style>
+        
+        <div class="explorer-container"></div>
+        <script type="text/javascript">
+            const folderId = '{!$CurrentPage.parameters.folderId}';
+            const downscopedToken = '{!$CurrentPage.parameters.downscopedToken}';
+            const boxRestResourceOrigin = '{!$CurrentPage.parameters.restResourceOrigin}';
+            
+            // Instantiate Content Explorer UI Element
+            let fileName;
+            const explorer = new Box.ContentExplorer();
+            const logoUrl = "{!URLFOR($Resource.logos, '/box.png')}";
+            const boxAnnotations = new BoxAnnotations();
+            explorer.show(folderId, downscopedToken, {
+                responseInterceptor: handleExplorerResponse,
+                container: '.explorer-container',
+                logoUrl: logoUrl,
+                autoFocus: true,
+                canPreview: true,
+                canDownload: true,
+                canUpload: true,
+                canCreateNewFolder: true,
+                canDelete: true,
+                canRename: true,
+                canShare: true,
+                canSetShareAccess: true,
+                contentPreviewProps: {
+                    boxAnnotations: boxAnnotations,
+                    showAnnotations: true,
+                    showDownload: true,
+                    enableAnnotationsDiscoverability: true,
+                    enableAnnotationsImageDiscoverability: true,
+                    showAnnotationsControls: true,
+                    showAnnotationsDrawingCreate: true,
+                    contentSidebarProps: {
+                        detailsSidebarProps: {
+                            hasAccessStats: true,
+                            hasClassification: true,
+                            hasNotices: true,
+                            hasProperties: true,
+                            hasRetentionPolicy: true,
+                            hasVersions: true,
+                        },
+                        hasActivityFeed: true,
+                        hasMetadata: true,
+                        hasSkills: true,
+                        hasVersions: true,
+                        features: {
+                            activityFeed: {
+                                annotations: {
+                                    enabled: true
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+
+            function handleExplorerResponse(folder) {
+                let restResourceOrigin = '{!restResourceOrigin}';                    
+                restResourceOrigin = restResourceOrigin.replace('https', 'http');
+                const apexRestResource = `${restResourceOrigin}.my.salesforce-sites.com/box/services/apexrest`;
+
+                const url = folder.config.url;
+                console.log('Found url: ', url);
+                if((url !== 'https://api.box.com/2.0/events') && 
+                    (url !== 'https://api.box.com/2.0/users/me')) {
+
+                    console.log('Found Response: ', folder);
+                    let configString = JSON.stringify(folder).replace(/https:\/\/dl.boxcloud.com/g, `${apexRestResource}/file/info`);
+                    configString = configString.replace(/https:\/\/api.box.com/g, `${apexRestResource}/file/info`);
+
+                    folder = JSON.parse(configString);
+                    if(folder.data.type === 'folder') {
+                        let items = folder.data.item_collection.entries;
+                        for(let i = 0; i < items.length; i++ ) {
+                            let item = items[i];
+                            fileName = item.name;
+
+                            // Update the authenticated_download_url to point to the Apex Rest Resource endpoint
+                            let authDownloadUrl = item.authenticated_download_url;
+                            if(authDownloadUrl !== undefined) {
+                                authDownloadUrl += `?fileName=${encodeURIComponent(fileName)}`;
+                                item.authenticated_download_url = authDownloadUrl;
+                            }
+                        }
+                        console.log('Found updated items: ', items);
+                        folder.data.item_collection.entries = items;
+
+                        return folder;
+                    }
+
+                    // Update the download_url to point to point to the Apex Rest Resource endpoint 
+                    if((folder.data.download_url) && (folder.data.type === 'file')) {
+                        const downloadURL = folder.data.download_url;
+                        console.log('Found download url: ', downloadURL);
+                        if(downloadURL !== undefined) {
+                            const accessToken = folder.config.headers.Authorization.split('Bearer ')[1];
+                            const downloadUrlSuffix = downloadURL.split(`${apexRestResource}/file/info`);
+                            folder.data.download_url = `${apexRestResource}/content?access_token=${accessToken}&download_url=${downloadUrlSuffix[1]}&fileName=${encodeURIComponent(fileName)}`;
+
+                            return folder;
+                        }
+                    }
+                }
+            }
+        </script>
+    </body>
+</apex:page>
